@@ -1,0 +1,66 @@
+x-app: &app
+  build: .
+  environment:
+    KAFKA_BOOTSTRAP: kafka:9092
+  volumes:
+    - models:/models
+    - alerts:/data
+
+services:
+  kafka:
+    image: apache/kafka-native:4.4.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 9092"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  trainer:
+    <<: *app
+    command: ["fraud-pipeline", "train", "--if-missing"]
+
+  scorer:
+    <<: *app
+    command: ["fraud-pipeline", "score"]
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+      trainer:
+        condition: service_completed_successfully
+
+  producer:
+    <<: *app
+    command: ["fraud-pipeline", "produce"]
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      PRODUCER_RATE: ${PRODUCER_RATE:-50}
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  dashboard:
+    <<: *app
+    command: ["streamlit", "run", "dashboard/app.py", "--server.port=8501", "--server.address=0.0.0.0"]
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      trainer:
+        condition: service_completed_successfully
+
+volumes:
+  models:
+  alerts:
