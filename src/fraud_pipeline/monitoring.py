@@ -67,6 +67,7 @@ def recent_alerts(conn: sqlite3.Connection, limit: int = 50) -> pd.DataFrame:
     frame = pd.DataFrame(
         rows, columns=["event_time", "card_id", "amount", "category", "score", "reasons", "is_fraud", "fraud_type"]
     )
+    frame["event_time"] = pd.to_datetime(frame["event_time"]).dt.strftime("%Y-%m-%d %H:%M:%S")
     frame["reasons"] = frame["reasons"].map(lambda r: "; ".join(json.loads(r)) if r else "")
     frame["outcome"] = [
         f"Fraud ({kind.replace('_', ' ')})" if is_fraud else "False positive"

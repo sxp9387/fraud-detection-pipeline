@@ -37,6 +37,8 @@ def test_stream_is_time_ordered_repeatable_and_labeled(sample):
     again = list(TransactionSimulator(cards=300, fraud_rate=0.01, seed=3).stream(START, days=10))
     assert [t.txn_id for t in again] == [t.txn_id for t in sample]
     assert len({t.txn_id for t in sample}) == len(sample)
+    other_seed = TransactionSimulator(cards=300, fraud_rate=0.01, seed=4).stream(START, days=1)
+    assert not {t.txn_id for t in other_seed} & {t.txn_id for t in sample}
 
     fraud = [t for t in sample if t.is_fraud]
     assert {t.fraud_type for t in fraud} == {"card_testing", "account_takeover", "stolen_card_spree"}

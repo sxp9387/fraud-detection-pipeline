@@ -97,6 +97,7 @@ class TransactionSimulator:
     def __init__(self, cards: int = 2_000, fraud_rate: float = 0.0015, seed: int = 7):
         """``fraud_rate`` is the chance that any given legitimate transaction is followed by a fraud episode."""
         self._rng = np.random.default_rng(seed)
+        self._seed = seed
         self._fraud_rate = fraud_rate
         self._sequence = 0
         self.cards = [self._make_card(i) for i in range(cards)]
@@ -206,7 +207,9 @@ class TransactionSimulator:
     def _txn(self, card, when, amount, category, channel, location, device, fraud_type) -> Transaction:
         self._sequence += 1
         return Transaction(
-            txn_id=f"txn-{self._sequence:09d}",
+            # The seed is part of the id: two simulator runs must never reuse ids, or the store would
+            # treat the second run's transactions as redeliveries and drop them.
+            txn_id=f"txn-{self._seed}-{self._sequence:09d}",
             card_id=card.card_id,
             timestamp=when,
             amount=round(max(amount, 0.5), 2),
