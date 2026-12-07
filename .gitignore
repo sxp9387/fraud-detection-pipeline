@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.coverage
+coverage.xml
+*.egg-info/
+build/
+dist/
+.idea/
+.vscode/
+.env
+.env.*
+!.env.example
+# Trained model artifacts are rebuilt by `fraud-pipeline train`; the evaluation report is kept.
+models/
+data/
+*.sqlite
+*.sqlite-*

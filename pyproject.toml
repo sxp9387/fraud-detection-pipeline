@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fraud-pipeline"
+version = "1.0.0"
+description = "Streaming card-fraud detection: simulated transactions through Kafka, scored by Isolation Forest and gradient-boosted trees, with a live alert dashboard."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.0",
+    "pandas>=2.2",
+    "scikit-learn>=1.6",
+    "joblib>=1.4",
+    "confluent-kafka>=2.6",
+]
+
+[project.optional-dependencies]
+dashboard = ["streamlit>=1.40", "plotly>=5.24"]
+dev = ["pytest>=8.3", "pytest-cov>=6.0", "testcontainers[kafka]>=4.9", "ruff>=0.8"]
+
+[project.scripts]
+fraud-pipeline = "fraud_pipeline.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = ["integration: needs Docker for a throwaway Kafka broker"]
+
+[tool.coverage.run]
+source = ["fraud_pipeline"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
