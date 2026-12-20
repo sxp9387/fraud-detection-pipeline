@@ -5,14 +5,22 @@ import socket
 from datetime import datetime
 
 import pytest
-from confluent_kafka import Consumer
+from confluent_kafka import Consumer, Producer
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 from fraud_pipeline.features import FeatureBuilder
 from fraud_pipeline.model import load_detector, run_training
 from fraud_pipeline.store import AlertStore
-from fraud_pipeline.stream import ALERTS_TOPIC, Scorer, ensure_topics, run_producer, run_scorer
+from fraud_pipeline.stream import (
+    ALERTS_TOPIC,
+    DEAD_LETTER_TOPIC,
+    TRANSACTIONS_TOPIC,
+    Scorer,
+    ensure_topics,
+    run_producer,
+    run_scorer,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -88,6 +96,47 @@ def test_transactions_flow_through_kafka_into_alerts(bootstrap, detector, tmp_pa
     # Offsets were committed: a restarted scorer in the same group has nothing to redo.
     again = run_scorer(
         bootstrap, Scorer(detector, FeatureBuilder()), store, group_id="it-scorer", max_messages=1, idle_timeout=5
+    )
+    assert again == 0
+    store.close()
+
+
+def test_unreadable_messages_go_to_the_dead_letter_topic(bootstrap, detector, tmp_path):
+    ensure_topics(bootstrap, partitions=3)
+    producer = Producer({"bootstrap.servers": bootstrap})
+    producer.produce(TRANSACTIONS_TOPIC, key="card-bad-1", value=b"not json")
+    producer.produce(TRANSACTIONS_TOPIC, key="card-bad-2", value=json.dumps({"txn_id": "missing-fields"}))
+    producer.flush(10)
+    sent = run_producer(bootstrap, rate=0, cards=50, seed=8, start=datetime(2026, 4, 1), days=1, max_events=100)
+
+    store = AlertStore(tmp_path / "alerts.sqlite")
+    processed = run_scorer(
+        bootstrap, Scorer(detector, FeatureBuilder()), store, group_id="it-dlq-scorer", idle_timeout=10
+    )
+
+    # The scorer survived both bad messages and scored the good ones after them. The topic is
+    # shared with the other test in this module, so it may also hold that test's transactions.
+    assert processed >= sent
+    assert store.counts()["scored"] == processed
+
+    dead = Consumer({"bootstrap.servers": bootstrap, "group.id": "it-dlq-reader", "auto.offset.reset": "earliest"})
+    dead.subscribe([DEAD_LETTER_TOPIC])
+    received = []
+    for _ in range(30):
+        message = dead.poll(1.0)
+        if message is not None and not message.error():
+            received.append(message)
+        if len(received) == 2:
+            break
+    dead.close()
+    assert sorted(m.key() for m in received) == [b"card-bad-1", b"card-bad-2"]
+    errors = [dict(m.headers())["error"].decode() for m in received]
+    assert any(error.startswith("JSONDecodeError") for error in errors)
+    assert any(error.startswith("KeyError") for error in errors)
+
+    # The bad offsets were committed too, so a restart doesn't dead-letter them again.
+    again = run_scorer(
+        bootstrap, Scorer(detector, FeatureBuilder()), store, group_id="it-dlq-scorer", max_messages=1, idle_timeout=5
     )
     assert again == 0
     store.close()
